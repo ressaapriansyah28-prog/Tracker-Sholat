@@ -1,0 +1,139 @@
+# Merakit aplikasi Android (APK) otomatis setiap ada file yang diubah.
+# Hasilnya muncul di bagian "Releases" pada halaman depan repository.
+name: Buat APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Siapkan proyek Android
+        run: |
+          set -euo pipefail
+          for f in index.html icon-192.png icon-512.png; do
+            test -f "$f" || { echo "::error::File $f tidak ada di halaman depan repository. Unggah dulu."; exit 1; }
+          done
+          grep -q aturPengingat index.html || { echo "::error::index.html masih versi lama. Unggah index.html terbaru."; exit 1; }
+          rm -rf apk && mkdir -p apk/www && cp index.html icon-192.png icon-512.png apk/www/ && cp manifest.json apk/www/ 2>/dev/null || true
+          cd apk
+          echo '{"name":"genap","version":"1.0.0","private":true}' > package.json
+          npm install --no-audit --no-fund @capacitor/core@7.6.11 @capacitor/cli@7.6.11 @capacitor/android@7.6.11 @capacitor/local-notifications@7.0.7 @capacitor/share@7.0.4 @capacitor/filesystem@7.1.9
+          cat > capacitor.config.json <<'JSON'
+          {"appId":"id.genap.sholat","appName":"Genap","webDir":"www","android":{"adjustMarginsForEdgeToEdge":"auto","backgroundColor":"#FFF3C2"}}
+          JSON
+          cp node_modules/@capacitor/core/dist/capacitor.js www/
+          sed -i '0,/<head>/s//<head><script src="capacitor.js"><\/script>/' www/index.html
+          npx cap add android
+
+          cd android/app
+          # izin: alarm tepat waktu dan lokasi (untuk "Pakai lokasi HP")
+          sed -i 's#^</manifest>#    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n</manifest>#' src/main/AndroidManifest.xml
+          sed -i "s/versionCode 1$/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"1.0\"/versionName \"1.${GITHUB_RUN_NUMBER:-1}\"/" build.gradle
+          # ikon dan layar pembuka
+          R=src/main/res
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            rm -f $R/mipmap-$d/*; cp ../../www/icon-192.png $R/mipmap-$d/ic_launcher.png; cp ../../www/icon-192.png $R/mipmap-$d/ic_launcher_round.png
+          done
+          mkdir -p $R/drawable-nodpi && cp ../../www/icon-512.png $R/drawable-nodpi/genap_icon.png
+          for n in ic_launcher ic_launcher_round; do cat > $R/mipmap-anydpi-v26/$n.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/genap_biru"/>
+              <foreground android:drawable="@drawable/genap_icon"/>
+          </adaptive-icon>
+          XML
+          done
+          cat > $R/values/genap.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="genap_biru">#A9C6FF</color><color name="genap_krem">#FFF3C2</color></resources>
+          XML
+          find $R -name splash.png -delete
+          cat > $R/drawable/splash.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="@color/genap_krem"/></shape>
+          XML
+          cat > $R/drawable/ic_stat_genap.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF" android:pathData="M12,2a10,10 0,1 0,0 20a10,10 0,0 0,0 -20zM10.6,16.6l-4.2,-4.2l1.5,-1.5l2.7,2.7l5.6,-5.6l1.5,1.5z"/>
+          </vector>
+          XML
+          # teks status bar gelap supaya terbaca di latar terang
+          sed -i 's#Theme.AppCompat.DayNight.NoActionBar#Theme.AppCompat.Light.NoActionBar#; s#<item name="windowNoTitle">true</item>#&\n        <item name="android:windowLightStatusBar">true</item>#' $R/values/styles.xml
+
+      # Kunci tetap, supaya APK baru bisa dipasang menimpa yang lama tanpa menghapus catatan.
+      # Hanya untuk pemakaian pribadi, jangan dipakai untuk Play Store.
+      - name: Siapkan kunci
+        run: |
+          mkdir -p ~/.android
+          base64 -d > ~/.android/debug.keystore <<'KUNCI'
+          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
+          KUNCI
+
+      - name: Rakit APK
+        run: |
+          cd apk/android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/genap.apk"
+
+      - name: Terbitkan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.${{ github.run_number }}" genap.apk --title "Genap 1.${{ github.run_number }}" --notes "Download genap.apk di bawah lewat HP Android, lalu buka untuk memasang." --latest --target "$GITHUB_SHA"
