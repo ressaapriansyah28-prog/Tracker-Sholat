@@ -15,7 +15,7 @@
 :root{
   --ink:#1F2A44; --muted:#56617A; --paper:#FFFFFF; --line:#E3EAF3; --soft:#F2F6FB;
   --subuh:#A9C6FF; --dzuhur:#FFD94A; --ashar:#FFB37A; --maghrib:#FF94AC; --isya:#B5A8FA;
-  --awal:#3CCB9B; --akhir:#FFC94D; --qadha:#FF8A7A; --halangan:#C9D3E2;
+  --awal:#3CCB9B; --tengah:#6FB7F5; --akhir:#FFC94D; --qadha:#FF8A7A; --halangan:#C9D3E2;
   --sky:#FFF3C2;
 }
 *{box-sizing:border-box;margin:0}
@@ -136,9 +136,14 @@ nav button{flex:1;min-height:46px;border-radius:24px;color:#fff;font-weight:600;
 nav [aria-current=page]{background:var(--dzuhur);color:var(--ink)}
 
 dialog{border:0;padding:24px 20px calc(24px + env(safe-area-inset-bottom));width:100%;max-width:480px;margin:auto auto 0;border-radius:32px 32px 0 0;color:var(--ink);background:#fff}
-dialog[open]{animation:up .25s ease-out}
-@keyframes up{0%{transform:translateY(40%)}}
-dialog::backdrop{background:rgba(31,42,68,.45)}
+html.kunci{overflow:hidden}
+dialog{overscroll-behavior:contain;max-height:92dvh;overflow-y:auto}
+dialog[open]{animation:up .28s cubic-bezier(.2,.8,.3,1)}
+@keyframes up{0%{transform:translateY(100%)}}
+dialog::backdrop{background:rgba(31,42,68,.45);transition:opacity .22s;touch-action:none}
+dialog.pergi::backdrop{opacity:0}
+.tarik{touch-action:none;margin:-24px -20px 0;padding:12px 20px 1px;cursor:grab;user-select:none;-webkit-user-select:none}
+.tarik::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:#B4BED0;margin:0 auto 16px}
 .dh{display:grid;grid-template-columns:60px 1fr;gap:14px;align-items:center;margin-bottom:16px}
 .dh svg{width:60px;height:60px;overflow:visible}
 .opts{display:grid;gap:8px}
@@ -180,8 +185,9 @@ const P=[
   {id:"maghrib",nama:"Maghrib",sky:"#FFDCE3"},
   {id:"isya",   nama:"Isya",   sky:"#E3DEFF"}];
 const STATUS={
-  awal:{t:"Di awal waktu",d:"Langsung sholat begitu masuk waktunya"},
-  akhir:{t:"Di akhir waktu",d:"Agak mepet, tapi masih dalam waktunya"},
+  awal:{t:"Di awal waktu",d:""},
+  tengah:{t:"Di tengah waktu",d:""},
+  akhir:{t:"Di akhir waktu",d:""},
   qadha:{t:"Qadha",d:"Dikerjakan setelah waktunya lewat"},
   halangan:{t:"Lagi halangan",d:"Misalnya haid. Tidak mengurangi persentase atau streak"}};
 /* ===== SUNNAH RAWATIB: p = urutan sholat (0 Subuh ... 4 Isya), m = muakkad. Ubah angka BONUS kalau mau ===== */
@@ -198,6 +204,7 @@ const SUNNAH=[
   {id:"q-maghrib", p:3,m:false,t:"Sebelum Maghrib",r:2},
   {id:"q-isya",    p:4,m:false,t:"Sebelum Isya",   r:2}];
 const nilai=x=>x.m?BONUS.muakkad:BONUS.ghairu;
+const AWAL=30, AKHIR=30;                  // menit: 30 menit pertama = awal, 30 menit terakhir = akhir, sisanya = tengah
 /* nama: [lintang, bujur, selisih jam dari UTC] */
 const KOTA={"Ambon":[-3.695,128.181,9],"Balikpapan":[-1.268,116.829,8],"Banda Aceh":[5.548,95.324,7],"Bandar Lampung":[-5.397,105.267,7],
 "Bandung":[-6.917,107.619,7],"Banjarmasin":[-3.319,114.591,8],"Batam":[1.13,104.053,7],"Bekasi":[-6.238,106.976,7],"Bengkulu":[-3.8,102.266,7],
@@ -213,11 +220,11 @@ const BULAN=["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus",
 
 /* ===== PENYIMPANAN (di HP masing-masing) ===== */
 const KEY="genap-v1";
-let db={nama:"",kota:"",lokasi:null,mulai:"",log:{},sunnah:{}};
+let db={nama:"",kota:"",lokasi:null,mulai:"",log:{},sunnah:{},ingat:true};
 let bisaSimpan=true;
 function bersih(d){                       // hanya terima data yang bentuknya benar
   if(!d||typeof d!=="object"||!d.log||typeof d.log!=="object")return null;
-  const o={nama:String(d.nama||"").slice(0,20),kota:KOTA[d.kota]||d.kota==="lokasi"?d.kota:"",lokasi:null,mulai:"",log:{},sunnah:{}};
+  const o={nama:String(d.nama||"").slice(0,20),kota:KOTA[d.kota]||d.kota==="lokasi"?d.kota:"",lokasi:null,mulai:"",log:{},sunnah:{},ingat:d.ingat!==false};
   if(Array.isArray(d.lokasi)&&d.lokasi.length===3&&d.lokasi.every(Number.isFinite))o.lokasi=d.lokasi;
   if(o.kota==="lokasi"&&!o.lokasi)o.kota="";
   const tgl=/^\d{4}-\d\d-\d\d$/;
@@ -229,7 +236,7 @@ function bersih(d){                       // hanya terima data yang bentuknya be
   return o;
 }
 try{const d=bersih(JSON.parse(localStorage.getItem(KEY)));if(d)db=d}catch(e){}
-function simpan(){try{localStorage.setItem(KEY,JSON.stringify(db));bisaSimpan=true}catch(e){bisaSimpan=false;toast("Data gagal disimpan. Cek memori HP atau mode penyamaran.")}}
+function simpan(){try{localStorage.setItem(KEY,JSON.stringify(db));bisaSimpan=true;aturPengingat()}catch(e){bisaSimpan=false;toast("Data gagal disimpan. Cek memori HP atau mode penyamaran.")}}
 
 /* ===== WAKTU ===== */
 const tempat=()=>db.kota==="lokasi"?db.lokasi:KOTA[db.kota]||KOTA.Jakarta;
@@ -254,6 +261,47 @@ function fase(k,i){const n=Date.now(),[a,b]=rentang(k,i);return n<a?"nanti":n<b?
 const tglTeks=k=>{const d=new Date(utc(k));return `${HARI[d.getUTCDay()]}, ${d.getUTCDate()} ${BULAN[d.getUTCMonth()]}`};
 const durasi=ms=>{const m=Math.max(1,Math.ceil(ms/6e4)),h=Math.floor(m/60);return (h?h+" jam ":"")+(m%60?m%60+" menit":"").trim()};
 
+/* ===== PENGINGAT (hanya di versi APK Android) ===== */
+const PESAN="Kamu belum sholat nih! Ayo sholat!";
+const SISA=[30,15];                       // menit sebelum waktu sholat habis
+const JAM_ISYA=22;                        // khusus Isya: sekali saja, jam 22.00 waktu setempat
+const HARI_DEPAN=14;                      // pengingat disiapkan untuk 14 hari, diperbarui tiap aplikasi dibuka
+const APK=!!window.Capacitor?.isNativePlatform?.();
+const Notif=APK?Capacitor.registerPlugin("LocalNotifications"):null;
+const Berkas=APK?Capacitor.registerPlugin("Filesystem"):null;
+const Bagikan=APK?Capacitor.registerPlugin("Share"):null;
+let izin="",antre=Promise.resolve(),tunda;
+function daftarPengingat(){
+  const n=Date.now(),out=[];let k=hariIni();
+  for(let h=0;h<HARI_DEPAN;h++,k=geser(k,1))P.forEach((p,i)=>{
+    if(cat(k,p.id))return;                // sudah dicatat atau halangan: tidak perlu diingatkan
+    const [a,b]=rentang(k,i),no=Math.round(utc(k)/864e5)%10000*10+i*2;
+    const daftar=p.id==="isya"?[[utc(k)+(JAM_ISYA-tempat()[2])*36e5,"Isya hari ini belum dicatat."]]
+      :SISA.map(m=>[b-m*6e4,`Waktu ${p.nama} tinggal ${m} menit lagi.`]);
+    daftar.forEach(([at,isi],x)=>{if(at>n+3000&&at>=a)
+      out.push({id:no+x,title:PESAN,body:isi,channelId:"sholat",smallIcon:"ic_stat_genap",schedule:{at:new Date(at),allowWhileIdle:true}})});
+  });
+  return out;
+}
+function aturPengingat(){
+  if(!APK)return;clearTimeout(tunda);
+  tunda=setTimeout(()=>{antre=antre.then(async()=>{
+    const lama=(await Notif.getPending()).notifications.filter(x=>x.id!==999999).map(x=>({id:x.id}));
+    if(lama.length)await Notif.cancel({notifications:lama});
+    const jadwalBaru=daftarPengingat();
+    if(db.ingat&&izin==="granted"&&jadwalBaru.length)await Notif.schedule({notifications:jadwalBaru});
+  }).catch(e=>console.error("Pengingat gagal diatur",e))},300);
+}
+async function mintaIzin(){
+  if(!APK)return;
+  try{
+    await Notif.createChannel({id:"sholat",name:"Pengingat sholat",importance:4,visibility:1,vibration:true});
+    izin=(await Notif.checkPermissions()).display;
+    if(db.ingat&&izin!=="granted")izin=(await Notif.requestPermissions()).display;
+  }catch(e){console.error(e)}
+  aturPengingat();if(tab==="atur"&&!dlg.open)render();
+}
+
 /* ===== HITUNGAN ===== */
 const cat=(k,id)=>db.log[k]?.[id];
 const sudah=r=>!!r&&r.s!=="halangan";
@@ -268,7 +316,7 @@ const persen=(a,b)=>b?Math.round(a/b*100):0;
 function rekap(rentangHari){
   const t=hariIni(),kunci=Object.keys({...db.log,...db.sunnah}).sort(),awal=[db.mulai,kunci[0]].filter(Boolean).sort()[0]||t;
   let dari=rentangHari?geser(t,1-rentangHari):awal; if(dari<awal)dari=awal;
-  const z=()=>({awal:0,akhir:0,qadha:0,kosong:0,halangan:0}),per=P.map(z),tot=z(),sun={muakkad:0,ghairu:0};let jamaah=0,bonus=0,hari=0;
+  const z=()=>({awal:0,tengah:0,akhir:0,qadha:0,kosong:0,halangan:0}),per=P.map(z),tot=z(),sun={muakkad:0,ghairu:0};let jamaah=0,bonus=0,hari=0;
   for(let k=dari;k<=t;k=geser(k,1)){
     if(k<db.mulai&&!db.log[k]&&!db.sunnah[k])continue;
     if(rekapHari(k).target&&(k!==t||db.log[k]||db.sunnah[k])){hari++;bonus+=bonusHari(k)}
@@ -279,7 +327,7 @@ function rekap(rentangHari){
   }
   return{per,tot,jamaah,sun,bonus:hari?bonus/hari:0};
 }
-const jml=o=>o.awal+o.akhir+o.qadha, dalam=o=>o.awal+o.akhir;
+const jml=o=>o.awal+o.tengah+o.akhir+o.qadha, dalam=o=>o.awal+o.tengah+o.akhir;
 function streak(){
   const t=hariIni(),keys=Object.keys(db.log).sort();if(!keys.length)return{kini:0,rekor:0};
   let n=0,max=0;
@@ -363,10 +411,10 @@ function vHari(){
 
 function vStat(){
   const s=streak(),r=rekap(range),t=r.tot,done=jml(t),semua=done+t.kosong,hi=hariIni(),h=rekapHari(hi);
-  const selesai=gabung(done,semua,r.bonus),bns=Math.round(r.bonus),tepat=persen(dalam(t),done);
+  const selesai=gabung(done,semua,r.bonus),bns=Math.round(r.bonus),tepat=persen(dalam(t),done),awalP=persen(t.awal,done),jamP=persen(r.jamaah,done);
   const ajak=s.kini===0?"Lengkapi hari ini buat mulai streak baru.":h.penuh?"Hari ini aman. Lanjut lagi besok!":`Kurang ${h.target-h.done} sholat lagi biar streak-nya lanjut.`;
   const bars=P.map((p,i)=>{const o=r.per[i],n=jml(o)+o.kosong,pc=persen(jml(o),n);
-    return `<div class="bar">${teman(p.id,n&&pc>=50)}<b>${p.nama}</b><div class="stack" role="img" aria-label="${o.awal} di awal waktu, ${o.akhir} di akhir waktu, ${o.qadha} qadha, ${o.kosong} belum tercatat">${["awal","akhir","qadha","kosong"].map(x=>o[x]?`<i style="flex:${o[x]};background:${x==="kosong"?"var(--line)":`var(--${x})`}"></i>`:"").join("")}</div><span>${n?pc+"%":"-"}</span></div>`}).join("");
+    return `<div class="bar">${teman(p.id,n&&pc>=50)}<b>${p.nama}</b><div class="stack" role="img" aria-label="${o.awal} di awal waktu, ${o.tengah} di tengah waktu, ${o.akhir} di akhir waktu, ${o.qadha} qadha, ${o.kosong} belum tercatat">${["awal","tengah","akhir","qadha","kosong"].map(x=>o[x]?`<i style="flex:${o[x]};background:${x==="kosong"?"var(--line)":`var(--${x})`}"></i>`:"").join("")}</div><span>${n?pc+"%":"-"}</span></div>`}).join("");
   const urut=P.map((p,i)=>({p,n:jml(r.per[i])+r.per[i].kosong,v:persen(jml(r.per[i]),jml(r.per[i])+r.per[i].kosong)})).filter(x=>x.n>=3).sort((a,b)=>b.v-a.v);
   let tip="Catat beberapa hari dulu, nanti pola kamu kelihatan di sini.";
   if(urut.length===5)tip=urut[0].v===urut[4].v?"Kelima waktunya seimbang. Pertahankan!":`${urut[0].p.nama} paling konsisten. ${urut[4].p.nama} yang paling butuh perhatian, coba fokus ke situ minggu ini.`;
@@ -380,9 +428,11 @@ function vStat(){
     <div class="streak"><strong>${s.kini}</strong><div><b>hari genap berturut-turut</b><p>${ajak}</p><p>Rekor kamu: ${s.rekor} hari</p></div></div>
     <div class="sheet"><div class="seg" style="background:var(--soft);margin:0 0 22px">${[[7,"7 hari"],[30,"30 hari"],[0,"Semua"]].map(([v,l])=>`<button data-range="${v}" aria-pressed="${range===v}">${l}</button>`).join("")}</div>
     <div class="two"><div><h2>Terlaksana</h2><strong>${semua?selesai+"%":"-"}</strong><div class="meter"><i style="width:${Math.min(100,selesai)}%;background:var(--subuh)"></i></div><p>${done} dari ${semua} sholat wajib${bns?`, ditambah rata-rata bonus sunnah ${bns}% per hari`:""}</p></div>
-    <div><h2>Tepat waktu</h2><strong>${done?tepat+"%":"-"}</strong><div class="meter"><i style="width:${tepat}%;background:var(--awal)"></i></div><p>${dalam(t)} dalam waktunya, ${t.awal} di antaranya di awal waktu. Berjamaah ${r.jamaah} kali</p></div></div>
+    <div><h2>Tepat waktu</h2><strong>${done?tepat+"%":"-"}</strong><div class="meter"><i style="width:${tepat}%;background:var(--awal)"></i></div><p>${dalam(t)} dari ${done} dikerjakan dalam waktunya</p></div>
+    <div><h2>Awal waktu</h2><strong>${done?awalP+"%":"-"}</strong><div class="meter"><i style="width:${awalP}%;background:var(--dzuhur)"></i></div><p>${t.awal} dari ${done} dikerjakan di ${AWAL} menit pertama</p></div>
+    <div><h2>Berjamaah</h2><strong>${done?jamP+"%":"-"}</strong><div class="meter"><i style="width:${jamP}%;background:var(--maghrib)"></i></div><p>${r.jamaah} dari ${done} dikerjakan berjamaah</p></div></div>
     <section><h2>Per waktu sholat</h2><div class="bars">${bars}</div>
-    <div class="legend"><span><i style="background:var(--awal)"></i>Awal waktu</span><span><i style="background:var(--akhir)"></i>Akhir waktu</span><span><i style="background:var(--qadha)"></i>Qadha</span><span><i style="background:var(--line)"></i>Belum tercatat</span></div><p class="tip">${tip}</p></section>
+    <div class="legend"><span><i style="background:var(--awal)"></i>Awal waktu</span><span><i style="background:var(--tengah)"></i>Tengah waktu</span><span><i style="background:var(--akhir)"></i>Akhir waktu</span><span><i style="background:var(--qadha)"></i>Qadha</span><span><i style="background:var(--line)"></i>Belum tercatat</span></div><p class="tip">${tip}</p></section>
     <section><h2>Sunnah rawatib</h2><div class="two" style="padding:12px 0 0"><div><strong>${r.sun.muakkad}</strong><p>kali muakkad</p></div><div><strong>${r.sun.ghairu}</strong><p>kali ghairu muakkad</p></div></div></section>
     <section><div class="calhead"><button data-bulan="-1" aria-label="Bulan sebelumnya">‹</button><h2>${BULAN[m-1]} ${y}</h2><button data-bulan="1" aria-label="Bulan berikutnya" ${bulan>=hi.slice(0,7)?"disabled":""}>›</button></div>
     <div class="cal">${cal}</div><p class="muted">Makin hijau, makin lengkap. Kuning berarti di atas 100%. Ketuk tanggal untuk melihat atau melengkapi.</p></section>
@@ -396,7 +446,11 @@ function vAtur(){
     <label class="field">Nama panggilan<input id="nama" maxlength="20" value="${esc(db.nama)}" autocomplete="off"></label>
     <label class="field">Kota untuk jadwal sholat<select id="kota">${opsiKota()}</select></label>
     <p class="muted" style="margin-bottom:24px">Jadwal dihitung di HP dan bisa selisih beberapa menit dari jadwal resmi Kemenag atau masjid terdekat.</p>
-    ${terpasang?"":`<section><h2>Pasang di HP</h2>${mauPasang?`<div class="stackbtn"><button class="btn" data-act="pasang">Pasang aplikasi</button></div>`:`<p><b>Android:</b> buka di Chrome, ketuk menu titik tiga, lalu "Tambahkan ke layar utama".</p><p><b>iPhone:</b> buka di Safari, ketuk Bagikan, lalu "Tambah ke Layar Utama".</p>`}</section>`}
+    <section><h2>Pengingat</h2>${APK?`<label class="switch">Ingatkan kalau belum dicatat<input type="checkbox" role="switch" id="ingat" ${db.ingat?"checked":""}></label>
+      <p>${db.ingat&&izin==="denied"?"Izin notifikasi masih ditolak. Aktifkan lewat Setelan HP, Aplikasi, Genap, Notifikasi.":"Muncul saat waktu sholat tersisa 30 dan 15 menit, khusus Isya jam 22.00. Berhenti begitu sholatnya kamu catat."}</p>
+      <div class="stackbtn"><button class="btn alt" data-act="tesnotif">Coba notifikasi</button></div>
+      <p class="muted" style="margin-top:12px">Kalau sering telat atau tidak muncul, buka Setelan HP, Aplikasi, Genap, Baterai, lalu pilih Tanpa batasan.</p>`:`<p>Pengingat otomatis hanya ada di versi APK Android.</p>`}</section>
+    ${terpasang||APK?"":`<section><h2>Pasang di HP</h2>${mauPasang?`<div class="stackbtn"><button class="btn" data-act="pasang">Pasang aplikasi</button></div>`:`<p><b>Android:</b> buka di Chrome, ketuk menu titik tiga, lalu "Tambahkan ke layar utama".</p><p><b>iPhone:</b> buka di Safari, ketuk Bagikan, lalu "Tambah ke Layar Utama".</p>`}</section>`}
     <section style="margin:0"><h2>Data kamu</h2><p>Catatan hanya tersimpan di HP ini. Simpan cadangan sesekali, supaya tidak hilang kalau data browser dihapus atau ganti HP.</p>
     <div class="stackbtn"><button class="btn" data-act="ekspor">Simpan cadangan</button><button class="btn alt" data-act="impor">Pulihkan dari cadangan</button><button class="link" data-act="hapus">Hapus semua catatan</button></div></section></div>`;
 }
@@ -407,19 +461,38 @@ function render(){
 }
 
 /* ===== DIALOG ===== */
-const dlg=$("#dlg");let aktif=0;
-function bukaCatat(i){
-  aktif=i;const p=P[i],k=pilih||hariIni(),f=fase(k,i),c=cat(k,p.id),[a,b]=rentang(k,i);
-  const boleh=f==="nanti"?["halangan"]:f==="kini"?["awal","akhir","halangan"]:["awal","akhir","qadha","halangan"];
-  dlg.innerHTML=`<div class="dh">${teman(p.id,sudah(c))}<div><h2 id="dlgt">${p.nama}</h2><p>${f==="nanti"?`Belum masuk waktunya. Mulai jam ${jam(a)}.`:`Waktunya ${jam(a)} sampai ${jam(b)}`}</p></div></div>
-    ${f==="nanti"?"":`<label class="switch">Berjamaah<input type="checkbox" role="switch" id="jam" ${c?.j?"checked":""}></label>`}
-    <div class="opts">${boleh.map(s=>`<button class="opt" data-status="${s}" aria-pressed="${c?.s===s}" style="--c:${{awal:"#C9F2E3",akhir:"#FFEDC2",qadha:"#FFDAD4",halangan:"#E6ECF5"}[s]}"><b>${STATUS[s].t}</b><small>${STATUS[s].d}</small></button>`).join("")}</div>
-    <div class="foot"><button class="link" data-act="tutup">Tutup</button>${c?`<button class="link" data-act="hapuscatat">Hapus catatan</button>`:""}</div>`;
-  dlg.showModal();
+const dlg=$("#dlg"),kalem=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;let aktif=0,anim=null,seret=null;
+function beres(){anim?.cancel();anim=null;seret=null;dlg.classList.remove("pergi");dlg.style.transform="";if(dlg.open)dlg.close();document.documentElement.classList.remove("kunci")}
+function bukaDlg(){if(dlg.open)beres();dlg.showModal();dlg.scrollTop=0;document.documentElement.classList.add("kunci")}   // latar dikunci
+function tutupDlg(){                      // turun mulus dari posisi terakhir, lalu tutup
+  if(!dlg.open||anim)return;if(kalem())return beres();
+  dlg.classList.add("pergi");
+  anim=dlg.animate([{transform:dlg.style.transform||"translateY(0)"},{transform:"translateY(100%)"}],{duration:220,easing:"ease-in",fill:"forwards"});
+  anim.onfinish=beres;
 }
-function tanya(judul,isi,tombol,act){dlg.innerHTML=`<h2 id="dlgt">${judul}</h2><p style="margin:8px 0 16px">${isi}</p><div class="stackbtn"><button class="btn" data-act="${act}">${tombol}</button><button class="btn alt" data-act="tutup">Batal</button></div>`;dlg.showModal()}
+/* geser bagian atas popup ke bawah untuk menutup */
+dlg.addEventListener("pointerdown",e=>{if(anim||!e.isPrimary||!e.target.closest(".tarik"))return;
+  seret={y:e.clientY,t:performance.now(),d:0};dlg.setPointerCapture(e.pointerId)});
+dlg.addEventListener("pointermove",e=>{if(!seret)return;seret.d=Math.max(0,e.clientY-seret.y);dlg.style.transform=`translateY(${seret.d}px)`});
+function lepas(e){if(!seret)return;const {d,t}=seret,cepat=d/Math.max(1,performance.now()-t);seret=null;
+  if(e.type==="pointerup"&&(d>110||(d>30&&cepat>.5)))return tutupDlg();
+  dlg.style.transform="";if(d&&!kalem())dlg.animate([{transform:`translateY(${d}px)`},{transform:"translateY(0)"}],{duration:200,easing:"ease-out"})}
+dlg.addEventListener("pointerup",lepas);dlg.addEventListener("pointercancel",lepas);
+function bukaCatat(i){
+  aktif=i;const p=P[i],k=pilih||hariIni(),f=fase(k,i),c=cat(k,p.id),[a,b]=rentang(k,i),mA=a+AWAL*6e4,mZ=b-AKHIR*6e4;
+  const boleh=f==="nanti"?["halangan"]:f==="lewat"?["awal","tengah","akhir","qadha","halangan"]
+    :["awal",Date.now()>=mA&&"tengah",Date.now()>=mZ&&"akhir","halangan"].filter(Boolean);   // yang jamnya belum sampai tidak ditampilkan
+  const ket={awal:`Jam ${jam(a)} sampai ${jam(mA)}, ${AWAL} menit pertama`,tengah:`Jam ${jam(mA)} sampai ${jam(mZ)}, sisa lebih dari ${AKHIR} menit`,
+    akhir:`Jam ${jam(mZ)} sampai ${jam(b)}, ${AKHIR} menit terakhir`};
+  dlg.innerHTML=`<div class="tarik"><div class="dh">${teman(p.id,sudah(c))}<div><h2 id="dlgt">${p.nama}</h2><p>${f==="nanti"?`Belum masuk waktunya. Mulai jam ${jam(a)}.`:`Waktunya ${jam(a)} sampai ${jam(b)}`}</p></div></div></div>
+    ${f==="nanti"?"":`<label class="switch">Berjamaah<input type="checkbox" role="switch" id="jam" ${c?.j?"checked":""}></label>`}
+    <div class="opts">${boleh.map(s=>`<button class="opt" data-status="${s}" aria-pressed="${c?.s===s}" style="--c:${{awal:"#C9F2E3",tengah:"#D3EAFF",akhir:"#FFEDC2",qadha:"#FFDAD4",halangan:"#E6ECF5"}[s]}"><b>${STATUS[s].t}</b><small>${ket[s]||STATUS[s].d}</small></button>`).join("")}</div>
+    <div class="foot"><button class="link" data-act="tutup">Tutup</button>${c?`<button class="link" data-act="hapuscatat">Hapus catatan</button>`:""}</div>`;
+  bukaDlg();
+}
+function tanya(judul,isi,tombol,act){dlg.innerHTML=`<div class="tarik"><h2 id="dlgt">${judul}</h2></div><p style="margin:8px 0 16px">${isi}</p><div class="stackbtn"><button class="btn" data-act="${act}">${tombol}</button><button class="btn alt" data-act="tutup">Batal</button></div>`;bukaDlg()}
 function sambut(){dlg.innerHTML=`<div class="dh">${teman("dzuhur",true)}<div><h2 id="dlgt">Kenalan dulu</h2><p>Biar jadwalnya pas sama kotamu.</p></div></div>
-  <label class="field">Nama panggilan (boleh kosong)<input id="nama0" maxlength="20" autocomplete="off"></label><label class="field">Kota<select id="kota0">${opsiKota()}</select></label><button class="btn" style="width:100%" data-act="mulai">Mulai</button>`;dlg.showModal()}
+  <label class="field">Nama panggilan (boleh kosong)<input id="nama0" maxlength="20" autocomplete="off"></label><label class="field">Kota<select id="kota0">${opsiKota()}</select></label><button class="btn" style="width:100%" data-act="mulai">Mulai</button>`;bukaDlg()}
 
 let tt;function toast(m){const e=$("#toast");e.textContent=m;e.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>e.classList.remove("on"),3200)}
 function pesta(){if(matchMedia("(prefers-reduced-motion:reduce)").matches)return;
@@ -429,7 +502,7 @@ function pesta(){if(matchMedia("(prefers-reduced-motion:reduce)").matches)return
 
 function catat(s){
   const k=pilih||hariIni(),p=P[aktif],sebelum=rekapHari(k).penuh;
-  (db.log[k]??={})[p.id]={s,j:s!=="halangan"&&!!$("#jam")?.checked};simpan();dlg.close();
+  (db.log[k]??={})[p.id]={s,j:s!=="halangan"&&!!$("#jam")?.checked};simpan();tutupDlg();
   if(s!=="halangan")baru=p.id;render();$(`.row[data-catat="${aktif}"]`)?.focus({preventScroll:true});
   if(!bisaSimpan)return;
   const r=rekapHari(k);
@@ -449,16 +522,24 @@ function pilihKota(v,selesai){
   navigator.geolocation.getCurrentPosition(g=>{db.lokasi=[+g.coords.latitude.toFixed(2),+g.coords.longitude.toFixed(2),-new Date().getTimezoneOffset()/60];db.kota="lokasi";simpan();selesai()},gagal,{timeout:15000});
 }
 const AKSI={
-  tutup(){dlg.close()},
-  hapuscatat(){const k=pilih||hariIni();delete db.log[k][P[aktif].id];if(!Object.keys(db.log[k]).length)delete db.log[k];simpan();dlg.close();render();toast("Catatan dihapus.")},
+  tutup(){tutupDlg()},
+  hapuscatat(){const k=pilih||hariIni();delete db.log[k][P[aktif].id];if(!Object.keys(db.log[k]).length)delete db.log[k];simpan();tutupDlg();render();toast("Catatan dihapus.")},
   halangan(){const k=pilih||hariIni();P.forEach(p=>{if(!cat(k,p.id))(db.log[k]??={})[p.id]={s:"halangan",j:false}});simpan();render();toast("Ditandai halangan. Persentase dan streak aman.")},
-  mulai(){db.nama=$("#nama0").value.trim();const v=$("#kota0").value;db.kota="Jakarta";db.mulai=hariIni();simpan();dlg.close();pilihKota(v,()=>{db.mulai=hariIni();simpan();render()});navigator.storage?.persist?.()},
+  mulai(){db.nama=$("#nama0").value.trim();const v=$("#kota0").value;db.kota="Jakarta";db.mulai=hariIni();simpan();tutupDlg();pilihKota(v,()=>{db.mulai=hariIni();simpan();render()});navigator.storage?.persist?.();mintaIzin()},
   async pasang(){const e=mauPasang;mauPasang=null;await e.prompt();render()},
-  ekspor(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:"application/json"}));a.download=`genap-cadangan-${hariIni()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3);toast("Cadangan disimpan ke folder unduhan.")},
+  async tesnotif(){
+    await mintaIzin();if(izin!=="granted")return toast("Izin notifikasi belum aktif.");
+    try{await Notif.schedule({notifications:[{id:999999,title:PESAN,body:"Ini cuma percobaan. Pengingatnya sudah aktif.",channelId:"sholat",smallIcon:"ic_stat_genap",schedule:{at:new Date(Date.now()+10000),allowWhileIdle:true}}]});
+      toast("Tutup aplikasinya, notifikasi muncul sekitar 10 detik lagi.")}catch(e){toast("Notifikasi gagal dibuat. Coba buka ulang aplikasinya.")}
+  },
+  async ekspor(){
+    if(APK){try{const f=await Berkas.writeFile({path:`genap-cadangan-${hariIni()}.json`,data:JSON.stringify(db),directory:"CACHE",encoding:"utf8"});
+        await Bagikan.share({title:"Cadangan Genap",files:[f.uri]})}catch(e){if(!/cancel/i.test(e.message||""))toast("Cadangan gagal dibuat. Coba lagi.")}return}
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:"application/json"}));a.download=`genap-cadangan-${hariIni()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3);toast("Cadangan disimpan ke folder unduhan.")},
   impor(){$("#file").click()},
   hapus(){tanya("Hapus semua catatan?","Semua riwayat di HP ini akan hilang dan tidak bisa dikembalikan tanpa cadangan.","Hapus semua catatan","hapusya")},
-  hapusya(){db.log={};db.sunnah={};db.mulai=hariIni();simpan();dlg.close();render();toast("Semua catatan dihapus.")},
-  pulihya(){db=titip;simpan();dlg.close();pilih=null;tab="hari";render();toast("Catatan dipulihkan.")}
+  hapusya(){db.log={};db.sunnah={};db.mulai=hariIni();simpan();tutupDlg();render();toast("Semua catatan dihapus.")},
+  pulihya(){db=titip;simpan();tutupDlg();pilih=null;tab="hari";render();toast("Catatan dipulihkan.")}
 };
 let titip=null;
 $("#file").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
@@ -468,7 +549,6 @@ $("#file").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)
   tanya("Pulihkan cadangan ini?",`Isinya ${Object.keys({...titip.log,...titip.sunnah}).length} hari catatan dan akan menggantikan catatan yang ada sekarang.`,"Pulihkan","pulihya")};
 
 document.addEventListener("click",e=>{
-  if(e.target===dlg&&db.mulai)return dlg.close();
   const b=e.target.closest("button");if(!b)return;const d=b.dataset;
   if(d.tab){tab=d.tab;if(tab==="hari")pilih=null;render();scrollTo(0,0)}
   else if(d.hari){pilih=d.hari;const pindah=tab!=="hari";tab="hari";render();if(pindah)scrollTo(0,0);else $(`.week [data-hari="${d.hari}"]`)?.focus({preventScroll:true})}
@@ -481,14 +561,16 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("change",e=>{
   if(e.target.id==="nama"){db.nama=e.target.value.trim();simpan();toast("Nama disimpan.")}
+  if(e.target.id==="ingat"){db.ingat=e.target.checked;simpan();toast(db.ingat?"Pengingat aktif.":"Pengingat dimatikan.");if(db.ingat)mintaIzin()}
   if(e.target.id==="kota")pilihKota(e.target.value,()=>{render();toast("Jadwal diperbarui.")});
 });
-dlg.addEventListener("cancel",e=>{if(!db.mulai)e.preventDefault()});
+dlg.addEventListener("cancel",e=>{e.preventDefault();if(db.mulai)tutupDlg()});
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();mauPasang=e;if(tab==="atur"&&!dlg.open)render()});
 const segar=()=>{if(tab==="hari"&&!dlg.open&&!document.hidden)render()};
-setInterval(segar,30000);document.addEventListener("visibilitychange",segar);
-render();if(!db.mulai)sambut();
-if("serviceWorker"in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+setInterval(segar,30000);document.addEventListener("visibilitychange",()=>{segar();if(!document.hidden)aturPengingat()});
+if(APK)$("#file").removeAttribute("accept");
+render();if(db.mulai)mintaIzin();else sambut();
+if(!APK&&"serviceWorker"in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
 </html>
